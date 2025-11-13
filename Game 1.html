@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Phân loại Thần tốc: Thiết bị Vào - Ra</title>
+    <!-- Tải Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Thiết lập font Inter cho giao diện hiện đại */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700;900&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+
+        /* Vùng chơi game */
+        #game-area {
+            position: relative;
+            min-height: 500px;
+            overflow: hidden;
+            user-select: none;
+            cursor: pointer;
+            background: linear-gradient(135deg, #1e3a8a, #0c4a6e); /* Blue gradient background */
+        }
+        
+        /* Thiết bị */
+        .device {
+            position: absolute;
+            font-size: 3rem; /* Kích thước icon/emoji lớn */
+            transition: opacity 0.1s ease-out;
+            cursor: pointer;
+            text-shadow: 0 0 8px rgba(255, 255, 255, 0.5);
+            line-height: 1;
+        }
+
+        /* Hiệu ứng mờ khi biến mất */
+        .device.fading {
+            opacity: 0;
+        }
+    </style>
+</head>
+<body class="bg-gray-100 min-h-screen flex items-center justify-center p-4">
+
+    <!-- Khung chính của trò chơi -->
+    <div id="app" class="w-full max-w-4xl bg-white shadow-2xl rounded-xl overflow-hidden transform transition-all duration-300">
+        
+        <!-- Header & Thông tin Game -->
+        <div class="p-6 bg-gray-800 text-white flex justify-between items-center rounded-t-xl">
+            <h1 class="text-3xl font-black text-yellow-300">PHÂN LOẠI THẦN TỐC</h1>
+            <div class="text-right">
+                <p class="text-sm font-semibold text-gray-400">Thiết bị Vào - Ra</p>
+                <p class="text-lg font-bold" id="status-message">Sẵn sàng...</p>
+            </div>
+        </div>
+
+        <!-- Bảng điều khiển/Thông số -->
+        <div class="bg-gray-700 p-4 flex justify-around text-white font-mono text-xl shadow-inner">
+            <div class="flex items-center space-x-2">
+                <span class="text-yellow-400">ĐIỂM:</span>
+                <span id="score-display" class="font-extrabold text-3xl">0</span>
+            </div>
+            <div class="flex items-center space-x-2">
+                <span class="text-yellow-400">THỜI GIAN:</span>
+                <span id="timer-display" class="font-extrabold text-3xl">2:00</span>
+            </div>
+            <div class="flex items-center space-x-2">
+                <span class="text-yellow-400">TỐC ĐỘ:</span>
+                <span id="speed-display" class="font-extrabold text-3xl text-red-400">1</span>
+            </div>
+        </div>
+        
+        <!-- Khu vực game -->
+        <div id="game-area" class="p-4 rounded-b-xl">
+            <!-- Thiết bị sẽ được thêm vào đây bằng JavaScript -->
+            
+            <!-- Hộp Phân loại (Chỉ mang tính chất trực quan, không dùng để tương tác) -->
+            <div class="absolute bottom-0 left-0 right-0 h-20 flex justify-between text-white font-bold text-lg p-2 space-x-4">
+                <div class="w-1/2 bg-green-800/70 p-3 rounded-lg flex items-center justify-center shadow-lg border-2 border-green-400/50">
+                    THIẾT BỊ VÀO (INPUT)
+                </div>
+                <div class="w-1/2 bg-red-800/70 p-3 rounded-lg flex items-center justify-center shadow-lg border-2 border-red-400/50">
+                    THIẾT BỊ RA (OUTPUT)
+                </div>
+            </div>
+        </div>
+
+        <!-- Màn hình kết quả/Bắt đầu -->
+        <div id="overlay" class="absolute inset-0 bg-gray-900/95 flex items-center justify-center rounded-xl transition-opacity duration-500">
+            <div class="text-center p-8 bg-gray-800 rounded-xl shadow-2xl max-w-md w-full border-4 border-yellow-500">
+                <h2 id="overlay-title" class="text-4xl font-black text-yellow-300 mb-4">SẴN SÀNG CHINH PHỤC?</h2>
+                <p id="overlay-text" class="text-gray-300 mb-6">Mục tiêu: Đạt 30 điểm trong 2 phút. Bấm vào thiết bị, sau đó chọn VÀO (Input) hoặc RA (Output) để phân loại. Sai bị trừ điểm!</p>
+                <button id="start-button" class="px-8 py-4 bg-green-500 text-gray-900 font-bold text-xl rounded-full shadow-lg hover:bg-green-400 transition transform hover:scale-105 active:scale-95">
+                    BẮT ĐẦU CHƠI
+                </button>
+            </div>
+        </div>
+        
+    </div>
+
+    <script>
+        // --- CÁC HẰNG VÀ BIẾN GLOBAL ---
+        const GAME_DURATION = 120; // 2 phút (giây)
+        const TARGET_SCORE = 30;
+        const DEVICE_SPAWN_INTERVAL = 1000; // ms
+        const SCORE_MILESTONES = [5, 10, 15, 20];
+        const BASE_SPEED = 2; // pixel per frame
+        
+        const DEVICES = [
+            // Thiết bị VÀO (Input)
+            { type: 'input', emoji: '⌨️', name: 'Bàn phím' },
+            { type: 'input', emoji: '🖱️', name: 'Chuột' },
+            { type: 'input', emoji: '🎤', name: 'Micro' },
+            { type: 'input', emoji: '📷', name: 'Webcam' },
+            { type: 'input', emoji: '📝', name: 'Bảng vẽ' },
+            { type: 'input', emoji: '🕹️', name: 'Tay cầm' },
+            // Thiết bị RA (Output)
+            { type: 'output', emoji: '🖥️', name: 'Màn hình' },
+            { type: 'output', emoji: '🖨️', name: 'Máy in' },
+            { type: 'output', emoji: '🔊', name: 'Loa' },
+            { type: 'output', emoji: '🎧', name: 'Tai nghe' },
+            { type: 'output', emoji: '💻', name: 'Máy chiếu' },
+            { type: 'output', emoji: '🖹', name: 'Máy vẽ' },
+        ];
+
+        let score = 0;
+        let timeLeft = GAME_DURATION;
+        let currentSpeedLevel = 1;
+        let gameRunning = false;
+        let gameFrameId = null;
+        let spawnIntervalId = null;
+        let timerIntervalId = null;
+        let devicesOnScreen = [];
+        let selectedDevice = null; // Thiết bị đang được chọn (chờ phân loại)
+        
+        // --- DOM ELEMENTS ---
+        const $gameArea = document.getElementById('game-area');
+        const $scoreDisplay = document.getElementById('score-display');
+        const $timerDisplay = document.getElementById('timer-display');
+        const $speedDisplay = document.getElementById('speed-display');
+        const $statusMessage = document.getElementById('status-message');
+        const $overlay = document.getElementById('overlay');
+        const $overlayTitle = document.getElementById('overlay-title');
+        const $overlayText = document.getElementById('overlay-text');
+        const $startButton = document.getElementById('start-button');
+
+        // --- WEB AUDIO API CHO HIỆU ỨNG ÂM THANH ---
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioContext;
+
+        function playSound(type) {
+            if (!audioContext) {
+                audioContext = new AudioContext();
+            }
+            const oscillator = audioContext.createOscillator();
+            const gainNode = audioContext.createGain();
+
+            oscillator.connect(gainNode);
+            gainNode.connect(audioContext.destination);
+
+            if (type === 'correct') {
+                oscillator.type = 'sine';
+                oscillator.frequency.setValueAtTime(800, audioContext.currentTime); 
+                gainNode.gain.setValueAtTime(0.5, audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.15);
+            } else if (type === 'incorrect') {
+                oscillator.type = 'sawtooth';
+                oscillator.frequency.setValueAtTime(200, audioContext.currentTime);
+                gainNode.gain.setValueAtTime(0.4, audioContext.currentTime);
+                gainNode.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.25);
+            }
+
+            oscillator.start();
+            oscillator.stop(audioContext.currentTime + 0.3);
+        }
+
+        // --- GAME LOGIC ---
+
+        // Hàm cập nhật UI
+        function updateUI() {
+            $scoreDisplay.textContent = score;
+            $speedDisplay.textContent = currentSpeedLevel;
+            
+            const minutes = Math.floor(timeLeft / 60);
+            const seconds = timeLeft % 60;
+            $timerDisplay.textContent = `${minutes}:${seconds.toString().padStart(2, '0')}`;
+            
+            // Cập nhật màu thời gian khi gần hết
+            if (timeLeft <= 10 && gameRunning) {
+                $timerDisplay.classList.add('text-red-500');
+            } else {
+                $timerDisplay.classList.remove('text-red-500');
+            }
+
+            // Kiểm tra mốc điểm để tăng tốc
+            let newSpeedLevel = currentSpeedLevel;
+            for (let i = 0; i < SCORE_MILESTONES.length; i++) {
+                if (score >= SCORE_MILESTONES[i]) {
+                    newSpeedLevel = i + 2; // Level starts at 1, so milestones start at 2
+                }
+            }
+
+            if (newSpeedLevel !== currentSpeedLevel) {
+                currentSpeedLevel = newSpeedLevel;
+                $speedDisplay.classList.add('animate-ping', 'text-yellow-300');
+                setTimeout(() => {
+                    $speedDisplay.classList.remove('animate-ping', 'text-yellow-300');
+                }, 500);
+            }
+        }
+
+        // Hàm tạo thiết bị mới
+        function spawnDevice() {
+            if (!gameRunning) return;
+
+            const deviceData = DEVICES[Math.floor(Math.random() * DEVICES.length)];
+            const deviceId = Date.now();
+            const $device = document.createElement('div');
+            
+            // Thiết lập DOM Element
+            $device.id = `device-${deviceId}`;
+            $device.className = 'device';
+            $device.innerHTML = deviceData.emoji;
+            $device.dataset.type = deviceData.type;
+            $device.dataset.name = deviceData.name;
+            $device.dataset.id = deviceId;
+
+            // Thiết lập vị trí ban đầu (bên trái, ngẫu nhiên theo trục Y)
+            const areaHeight = $gameArea.clientHeight;
+            const yPos = Math.random() * (areaHeight - 100); // Tránh chạm vào mép trên và dưới
+            
+            $device.style.left = '-50px'; // Bắt đầu ngoài màn hình
+            $device.style.top = `${yPos}px`;
+            
+            // Thêm vào DOM
+            $gameArea.appendChild($device);
+
+            // Thêm vào mảng theo dõi
+            devicesOnScreen.push({
+                id: deviceId,
+                $element: $device,
+                type: deviceData.type,
+                x: -50,
+                y: yPos
+            });
+        }
+
+        // Vòng lặp game chính (chuyển động)
+        function gameLoop() {
+            if (!gameRunning) return;
+
+            const areaWidth = $gameArea.clientWidth;
+            const movementStep = BASE_SPEED * currentSpeedLevel;
+
+            // Di chuyển các thiết bị
+            for (let i = devicesOnScreen.length - 1; i >= 0; i--) {
+                const device = devicesOnScreen[i];
+                device.x += movementStep;
+                device.$element.style.left = `${device.x}px`;
+
+                // Kiểm tra thiết bị đi ra ngoài (không được click)
+                if (device.x > areaWidth) {
+                    // Xóa thiết bị
+                    $gameArea.removeChild(device.$element);
+                    devicesOnScreen.splice(i, 1);
+                }
+            }
+
+            gameFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        // Hàm xử lý đếm giờ
+        function startTimer() {
+            timerIntervalId = setInterval(() => {
+                if (timeLeft > 0) {
+                    timeLeft--;
+                    updateUI();
+                }
+
+                // Kiểm tra điều kiện thua
+                if (timeLeft <= 0 && gameRunning) {
+                    endGame(false); // Hết giờ
+                }
+            }, 1000);
+        }
+
+        // Hàm xử lý kết thúc game
+        function endGame(win) {
+            gameRunning = false;
+            
+            // Dọn dẹp
+            cancelAnimationFrame(gameFrameId);
+            clearInterval(spawnIntervalId);
+            clearInterval(timerIntervalId);
+            devicesOnScreen.forEach(d => $gameArea.removeChild(d.$element));
+            devicesOnScreen = [];
+            selectedDevice = null;
+
+            // Hiển thị Overlay kết quả
+            $overlay.classList.remove('opacity-0', 'pointer-events-none');
+            $startButton.textContent = "CHƠI LẠI";
+            
+            if (win) {
+                playSound('correct');
+                $overlayTitle.textContent = "🏆 CHIẾN THẮNG THẦN TỐC! 🏆";
+                $overlayTitle.classList.remove('text-red-500');
+                $overlayTitle.classList.add('text-green-400');
+                $overlayText.textContent = `Bạn đã đạt ${score} điểm trong vòng ${GAME_DURATION - timeLeft} giây. Quá đỉnh!`;
+                $statusMessage.textContent = 'CHINH PHỤC THÀNH CÔNG!';
+            } else {
+                playSound('incorrect');
+                $overlayTitle.textContent = "⏳ HẾT GIỜ! 😭";
+                $overlayTitle.classList.remove('text-green-400');
+                $overlayTitle.classList.add('text-red-500');
+                $overlayText.textContent = `Bạn đã đạt ${score} điểm. Hãy cố gắng hơn nhé! Mục tiêu: ${TARGET_SCORE} điểm.`;
+                $statusMessage.textContent = 'THỬ LẠI';
+            }
+        }
+
+        // Hàm khởi tạo game
+        function initGame() {
+            score = 0;
+            timeLeft = GAME_DURATION;
+            currentSpeedLevel = 1;
+            gameRunning = true;
+            devicesOnScreen = [];
+            selectedDevice = null;
+            $statusMessage.textContent = 'Đang chơi...';
+            $timerDisplay.classList.remove('text-red-500');
+            
+            updateUI();
+            
+            // Ẩn Overlay
+            $overlay.classList.add('opacity-0', 'pointer-events-none');
+            
+            // Khởi động các vòng lặp
+            gameFrameId = requestAnimationFrame(gameLoop);
+            spawnIntervalId = setInterval(spawnDevice, DEVICE_SPAWN_INTERVAL);
+            startTimer();
+        }
+        
+        // --- XỬ LÝ SỰ KIỆN TƯƠNG TÁC ---
+
+        // 1. Xử lý bấm nút START
+        $startButton.addEventListener('click', () => {
+             // Cần tương tác người dùng để khởi tạo AudioContext
+             if (!audioContext) audioContext = new AudioContext();
+             initGame();
+        });
+
+        // 2. Xử lý bấm vào thiết bị (Giai đoạn 1: Chọn vật)
+        $gameArea.addEventListener('click', (event) => {
+            if (!gameRunning) return;
+
+            const target = event.target.closest('.device');
+
+            // Nếu chưa có thiết bị nào được chọn và bấm vào một thiết bị
+            if (!selectedDevice && target) {
+                
+                selectedDevice = target;
+
+                // Hiệu ứng "đang chọn"
+                selectedDevice.classList.add('border-4', 'border-yellow-400', 'rounded-lg', 'shadow-2xl');
+                $statusMessage.textContent = `Bạn chọn: ${selectedDevice.dataset.name}. Hãy chọn VÀO hay RA!`;
+                
+                // Tắt tạm thời các thiết bị khác để tránh bấm nhầm trong lúc đang phân loại
+                devicesOnScreen.forEach(d => {
+                    if (d.$element !== selectedDevice) d.$element.style.pointerEvents = 'none';
+                });
+                
+                // Thêm các nút Phân loại (Tùy chọn tương tác Giai đoạn 2)
+                const $classifyInput = createClassificationButton('VÀO (Input)', 'input', 'bg-green-600 hover:bg-green-500 left-1/4');
+                const $classifyOutput = createClassificationButton('RA (Output)', 'output', 'bg-red-600 hover:bg-red-500 right-1/4');
+                
+                $gameArea.appendChild($classifyInput);
+                $gameArea.appendChild($classifyOutput);
+
+                // Di chuyển thiết bị đang chọn xuống giữa để phân loại
+                selectedDevice.style.top = '250px';
+                selectedDevice.style.left = `${$gameArea.clientWidth / 2 - 50}px`;
+                selectedDevice.style.transition = 'all 0.3s ease-in-out';
+                
+            }
+        });
+
+        // Hàm tạo nút phân loại (Input/Output)
+        function createClassificationButton(text, type, positionClass) {
+            const $button = document.createElement('button');
+            $button.textContent = text;
+            $button.dataset.classification = type;
+            $button.className = `absolute bottom-10 px-6 py-3 text-white font-bold rounded-full shadow-xl transition-all ${positionClass} z-10`;
+            $button.addEventListener('click', handleClassification);
+            return $button;
+        }
+
+        // 3. Xử lý bấm nút Phân loại (Giai đoạn 2: Phân loại)
+        function handleClassification(event) {
+            if (!gameRunning || !selectedDevice) return;
+
+            const selectedClassification = event.target.dataset.classification;
+            const requiredType = selectedDevice.dataset.type;
+            const deviceId = parseInt(selectedDevice.dataset.id);
+            
+            // Xóa các nút phân loại
+            document.querySelectorAll('[data-classification]').forEach(btn => btn.remove());
+            selectedDevice.style.transition = '';
+            
+            if (selectedClassification === requiredType) {
+                // ĐÚNG
+                playSound('correct');
+                score += 1;
+                $statusMessage.textContent = 'Chính xác! (+1 điểm)';
+                
+                // Hiệu ứng biến mất
+                selectedDevice.classList.add('fading');
+                setTimeout(() => {
+                    selectedDevice.remove();
+                }, 150);
+                
+                // Xóa khỏi mảng theo dõi
+                const index = devicesOnScreen.findIndex(d => d.id === deviceId);
+                if (index !== -1) {
+                    devicesOnScreen.splice(index, 1);
+                }
+
+                // Kiểm tra điều kiện thắng
+                if (score >= TARGET_SCORE) {
+                    endGame(true);
+                }
+
+            } else {
+                // SAI
+                playSound('incorrect');
+                score = Math.max(0, score - 1); // Đảm bảo điểm không âm
+                $statusMessage.textContent = 'Rất tiếc, KHÔNG CHÍNH XÁC! (-1 điểm)';
+                
+                // Vật không biến mất, chỉ bỏ hiệu ứng chọn
+                selectedDevice.classList.remove('border-4', 'border-yellow-400', 'rounded-lg', 'shadow-2xl');
+                
+            }
+            
+            // Bỏ hiệu ứng chặn tương tác
+            devicesOnScreen.forEach(d => d.$element.style.pointerEvents = 'auto');
+
+            selectedDevice = null;
+            updateUI();
+        }
+        
+        // --- KHỞI TẠO BAN ĐẦU ---
+        window.onload = function() {
+            // Thiết lập chiều cao khu vực game
+            const headerHeight = document.querySelector('.bg-gray-800').offsetHeight;
+            const controlsHeight = document.querySelector('.bg-gray-700').offsetHeight;
+            const appPadding = 8 * 2; // p-4 top and bottom
+            const viewportHeight = window.innerHeight;
+            
+            // Thiết lập chiều cao động cho khu vực game để lấp đầy màn hình tốt hơn
+            $gameArea.style.minHeight = `${viewportHeight - headerHeight - controlsHeight - appPadding}px`;
+            
+            // Đảm bảo overlay ẩn khi load lần đầu (trừ khi game đang chạy)
+            if (!gameRunning) {
+                $overlay.classList.remove('opacity-0', 'pointer-events-none');
+            }
+        };
+
+        // Điều chỉnh chiều cao khu vực game khi resize
+        window.addEventListener('resize', () => {
+            const headerHeight = document.querySelector('.bg-gray-800').offsetHeight;
+            const controlsHeight = document.querySelector('.bg-gray-700').offsetHeight;
+            const appPadding = 8 * 2;
+            const viewportHeight = window.innerHeight;
+            
+            $gameArea.style.minHeight = `${viewportHeight - headerHeight - controlsHeight - appPadding}px`;
+        });
+    </script>
+</body>
+</html>
